@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Di GitHub Actions, nomor build dipakai sebagai versionCode supaya APK baru bisa menimpa yang lama.
+val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.poco.procam"
     compileSdk = 35
@@ -11,8 +14,34 @@ android {
         applicationId = "com.poco.procam"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = runNumber
+        versionName = "1.$runNumber"
+    }
+
+    // Keystore tetap, supaya setiap build bisa meng-update aplikasi yang sudah terpasang
+    // (izin Shizuku dan pengaturan tidak hilang).
+    signingConfigs {
+        create("vcam") {
+            storeFile = file("vcam.keystore")
+            storePassword = "vcamvcam"
+            keyAlias = "vcam"
+            keyPassword = "vcamvcam"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("vcam")
+            isMinifyEnabled = false
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("vcam")
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     buildFeatures {

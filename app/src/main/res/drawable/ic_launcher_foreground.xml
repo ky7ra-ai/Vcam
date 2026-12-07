@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cincin lensa luar -->
+    <path
+        android:fillColor="#1C2230"
+        android:pathData="M27,54a27,27 0,1 0,54 0a27,27 0,1 0,-54 0z"
+        android:strokeColor="#FFC400"
+        android:strokeWidth="3" />
+    <!-- Cincin aperture -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35,54a19,19 0,1 0,38 0a19,19 0,1 0,-38 0z"
+        android:strokeColor="#3A4258"
+        android:strokeWidth="1.5" />
+    <!-- Kaca lensa -->
+    <path
+        android:fillColor="#07090D"
+        android:pathData="M39,54a15,15 0,1 0,30 0a15,15 0,1 0,-30 0z"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1" />
+    <!-- Huruf V -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,46L54,63L63,46"
+        android:strokeColor="#FFC400"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5" />
+    <!-- Pantulan cahaya -->
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M58.5,41a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z" />
+</vector>

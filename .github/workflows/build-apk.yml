@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Vcam APK
 
 on:
   push:
@@ -23,22 +23,25 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Build release APK
+        run: gradle :app:assembleRelease --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk PocoProCam.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Vcam.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PocoProCam-apk
-          path: PocoProCam.apk
+          name: Vcam-apk
+          path: Vcam.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: PocoPro Cam build ${{ github.run_number }}
-          body: APK debug-signed, bisa langsung di-install. Aktifkan "Install dari sumber tidak dikenal" jika diminta.
-          files: PocoProCam.apk
+          name: Vcam build ${{ github.run_number }}
+          body: |
+            Vcam.apk, sudah ditandatangani dan bisa langsung di-install.
+            Build baru bisa menimpa versi lama tanpa uninstall.
+            Aktifkan "Install dari sumber tidak dikenal" jika diminta.
+          files: Vcam.apk
           make_latest: true

@@ -11,10 +11,13 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.hardware.camera2.params.TonemapCurve
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
@@ -25,23 +28,36 @@ import android.view.Surface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
+
+enum class StabMode(val label: String) {
+    OFF("Mati"),
+    STANDARD("Standar"),
+    OIS("OIS"),
+    OIS_EIS("OIS + EIS"),
+    CINEMATIC("Sinematik"),
+}
+
+data class VideoOption(val label: String, val size: Size)
 
 class ProSettings {
     var manualExposure = false
     var iso = 100
     var exposureNs = 16_666_666L
     var ev = 0
+
     /** null = autofocus. Nilai diopter: 0 = tak terhingga, makin besar makin dekat. */
     var focusDiopter: Float? = null
     var awbMode = CameraMetadata.CONTROL_AWB_MODE_AUTO
+
     /** -1..1 */
     var contrast = 0f
     var zoom = 1f
-    var stabilize = true
+    var stab = StabMode.OFF
     var fps = 30
-    var video4k = true
+    var videoIndex = 0
 }
 
 class CameraController(
@@ -56,9 +72,15 @@ class CameraController(
     var onMessage: (String) -> Unit = {}
     var onRecordingChanged: (Boolean) -> Unit = {}
 
+    /** Dipanggil saat resolusi / fps / stabilizer berubah otomatis (fallback). */
+    var onVideoConfigChanged: () -> Unit = {}
+
     @Volatile
     var isRecording = false
         private set
+
+    @Volatile
+    private var videoMode = false
 
     val cameraId: String = pickBackCamera()
     val chars: CameraCharacteristics = manager.getCameraCharacteristics(cameraId)
@@ -83,24 +105,68 @@ class CameraController(
             ?.contains(CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE) == true
     val awbModes: IntArray = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
         ?: intArrayOf(CameraMetadata.CONTROL_AWB_MODE_AUTO)
-    val supportsStabilization: Boolean =
-        chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
-            ?.contains(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true
+
+    // ------------------------------------------------------------ stabilizer (sesuai hardware)
+
+    private val videoStabModes: IntArray =
+        chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES) ?: IntArray(0)
+    private val eisAvail = videoStabModes.contains(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON)
+    private val previewStabAvail = Build.VERSION.SDK_INT >= 33 &&
+        videoStabModes.contains(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION)
+    private val oisAvail =
+        chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+            ?.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON) == true
+
+    val stabModes: List<StabMode> = buildList {
+        add(StabMode.OFF)
+        if (eisAvail) add(StabMode.STANDARD)
+        if (oisAvail) add(StabMode.OIS)
+        if (eisAvail && oisAvail) add(StabMode.OIS_EIS)
+        if (previewStabAvail) add(StabMode.CINEMATIC)
+    }
+
+    // ------------------------------------------------------------ opsi video (sesuai hardware)
 
     private val fpsRanges: Array<Range<Int>> =
         chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
-    val fpsOptions: List<Int> =
-        listOf(24, 30, 60).filter { f -> fpsRanges.any { it.upper == f } }.ifEmpty { listOf(30) }
 
-    private val photoPreview: Size = (map.getOutputSizes(SurfaceTexture::class.java).orEmpty())
+    val videoOptions: List<VideoOption> = buildVideoOptions()
+
+    private fun buildVideoOptions(): List<VideoOption> {
+        val all = map.getOutputSizes(MediaRecorder::class.java).orEmpty()
+        val sizes169 = all.filter { it.width * 9 == it.height * 16 }
+        val wanted = listOf(3840 to "4K", 1920 to "1080p", 1280 to "720p")
+        val list = wanted.mapNotNull { (w, label) ->
+            sizes169.firstOrNull { it.width == w }?.let { VideoOption(label, it) }
+        }
+        if (list.isNotEmpty()) return list
+        val best = sizes169.maxByOrNull { it.width } ?: all.maxByOrNull { it.width * it.height }!!
+        return listOf(VideoOption("${best.height}p", best))
+    }
+
+    /** fps yang benar-benar didukung untuk resolusi ke-[index] di perangkat ini. */
+    fun fpsOptionsFor(index: Int): List<Int> {
+        val size = videoOptions[index.coerceIn(videoOptions.indices)].size
+        val minDur = map.getOutputMinFrameDuration(MediaRecorder::class.java, size)
+        val maxFps = if (minDur > 0) 1_000_000_000.0 / minDur + 0.5 else 30.0
+        return listOf(24, 30, 60)
+            .filter { f -> f <= maxFps && fpsRanges.any { it.upper == f } }
+            .ifEmpty { listOf(30) }
+    }
+
+    fun videoLabel(): String = videoOptions[settings.videoIndex.coerceIn(videoOptions.indices)].label
+
+    // ------------------------------------------------------------ ukuran preview / foto
+
+    private val photoPreview: Size = map.getOutputSizes(SurfaceTexture::class.java).orEmpty()
         .filter { it.width * 3 == it.height * 4 && it.width <= 1920 }
         .maxByOrNull { it.width }
         ?: map.getOutputSizes(SurfaceTexture::class.java).first()
-    private val videoPreview: Size = (map.getOutputSizes(SurfaceTexture::class.java).orEmpty())
+    private val videoPreview: Size = map.getOutputSizes(SurfaceTexture::class.java).orEmpty()
         .filter { it.width * 9 == it.height * 16 && it.width <= 1920 }
         .maxByOrNull { it.width }
         ?: photoPreview
-    private val jpegSize: Size = (map.getOutputSizes(ImageFormat.JPEG).orEmpty())
+    private val jpegSize: Size = map.getOutputSizes(ImageFormat.JPEG).orEmpty()
         .filter { it.width * 3 == it.height * 4 }
         .maxByOrNull { it.width * it.height }
         ?: map.getOutputSizes(ImageFormat.JPEG).maxByOrNull { it.width * it.height }!!
@@ -108,10 +174,10 @@ class CameraController(
     @Volatile
     var previewSize: Size = photoPreview
         private set
-    private var videoMode = false
 
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+    private var repeatingBuilder: CaptureRequest.Builder? = null
     private var previewSurface: Surface? = null
     private var imageReader: ImageReader? = null
     private var recorder: MediaRecorder? = null
@@ -122,7 +188,11 @@ class CameraController(
 
     init {
         settings.iso = isoRange?.lower ?: 100
-        settings.fps = if (30 in fpsOptions) 30 else fpsOptions.first()
+        settings.videoIndex = 0
+        val fpsList = fpsOptionsFor(0)
+        settings.fps = if (30 in fpsList) 30 else fpsList.first()
+        settings.stab = listOf(StabMode.OIS_EIS, StabMode.STANDARD, StabMode.OIS)
+            .firstOrNull { it in stabModes } ?: StabMode.OFF
     }
 
     private fun pickBackCamera(): String {
@@ -184,6 +254,7 @@ class CameraController(
     }
 
     private fun closeSession() {
+        repeatingBuilder = null
         try { session?.close() } catch (_: Exception) {}
         session = null
     }
@@ -245,7 +316,7 @@ class CameraController(
         requestUpdate()
     }
 
-    /** Dipanggil dari UI (berkali-kali per frame boleh). Dikoalesi jadi satu update. */
+    /** Boleh dipanggil berkali-kali per frame; dikoalesi jadi satu update. */
     fun requestUpdate() {
         if (updatePending.compareAndSet(false, true)) {
             handler.post {
@@ -260,25 +331,30 @@ class CameraController(
         val s = session ?: return
         val ps = previewSurface ?: return
         try {
-            val b = d.createCaptureRequest(
+            // Builder dipakai ulang: update zoom 60x/detik jadi jauh lebih ringan.
+            val b = repeatingBuilder ?: d.createCaptureRequest(
                 if (isRecording) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
-            )
-            b.addTarget(ps)
-            if (isRecording) recorderSurface?.let { b.addTarget(it) }
+            ).also { nb ->
+                nb.addTarget(ps)
+                if (isRecording) recorderSurface?.let { nb.addTarget(it) }
+                repeatingBuilder = nb
+            }
             applySettings(b)
             s.setRepeatingRequest(b.build(), null, handler)
         } catch (_: Exception) {
-            // Session sedang ditutup / diganti; update berikutnya akan menyusul.
+            if (isRecording && settings.stab == StabMode.CINEMATIC) {
+                settings.stab = if (StabMode.STANDARD in stabModes) StabMode.STANDARD else StabMode.OFF
+                repeatingBuilder = null
+                onMessage("Stabilizer Sinematik gagal, beralih ke ${settings.stab.label}")
+                onVideoConfigChanged()
+            }
         }
     }
 
     private fun applySettings(b: CaptureRequest.Builder) {
         val s = settings
         b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-        b.set(
-            CaptureRequest.CONTROL_ZOOM_RATIO,
-            s.zoom.coerceIn(zoomRange.lower, zoomRange.upper)
-        )
+        b.set(CaptureRequest.CONTROL_ZOOM_RATIO, s.zoom.coerceIn(zoomRange.lower, zoomRange.upper))
 
         val iso = isoRange
         val exp = exposureRange
@@ -312,16 +388,41 @@ class CameraController(
             b.set(CaptureRequest.TONEMAP_CURVE, contrastCurve(s.contrast))
         }
 
+        applyStabilization(b)
+
         if (isRecording) {
-            if (supportsStabilization && s.stabilize) {
-                b.set(
-                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                    CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                )
-            }
             fpsRanges.filter { it.upper == s.fps }.maxByOrNull { it.lower }?.let {
                 b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
             }
+        }
+    }
+
+    private fun eisValueFor(m: StabMode): Int = when (m) {
+        StabMode.STANDARD, StabMode.OIS_EIS ->
+            if (eisAvail) CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            else CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+        StabMode.CINEMATIC -> when {
+            previewStabAvail -> CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION
+            eisAvail -> CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            else -> CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+        }
+        else -> CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+    }
+
+    /** OIS aktif sejak preview mode video; EIS hanya saat merekam (supaya FOV preview tidak melompat). */
+    private fun applyStabilization(b: CaptureRequest.Builder) {
+        if (!videoMode) return
+        val m = settings.stab
+        if (oisAvail) {
+            val ois = m == StabMode.OIS || m == StabMode.OIS_EIS || m == StabMode.CINEMATIC
+            b.set(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                if (ois) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON
+                else CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF
+            )
+        }
+        if (isRecording && (eisAvail || previewStabAvail)) {
+            b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, eisValueFor(m))
         }
     }
 
@@ -365,14 +466,14 @@ class CameraController(
     private fun savePhoto(bytes: ByteArray) {
         try {
             val cv = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "POCO_${timestamp()}.jpg")
+                put(MediaStore.Images.Media.DISPLAY_NAME, "VCAM_${timestamp()}.jpg")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/PocoProCam")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Vcam")
             }
             val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
                 ?: throw IllegalStateException("MediaStore menolak")
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-            onMessage("Foto tersimpan di DCIM/PocoProCam")
+            onMessage("Foto tersimpan di DCIM/Vcam")
         } catch (e: Exception) {
             onMessage("Gagal menyimpan foto: ${e.message}")
         }
@@ -380,85 +481,132 @@ class CameraController(
 
     // ---------------------------------------------------------------- video
 
-    private fun pickVideoSize(): Size {
-        val sizes = map.getOutputSizes(MediaRecorder::class.java).orEmpty()
-            .filter { it.width * 9 == it.height * 16 }
-        val want = if (settings.video4k) 3840 else 1920
-        return sizes.firstOrNull { it.width == want }
-            ?: sizes.filter { it.width <= want }.maxByOrNull { it.width }
-            ?: sizes.first()
+    fun startRecording() {
+        handler.post { startRecordingInternal() }
     }
 
-    @Suppress("DEPRECATION")
-    fun startRecording() {
-        handler.post {
-            val d = device ?: return@post
-            val ps = previewSurface ?: return@post
-            if (isRecording) return@post
-            try {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, "POCO_${timestamp()}.mp4")
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/PocoProCam")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-                val uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: throw IllegalStateException("MediaStore menolak")
-                recordUri = uri
-                val pfd = ctx.contentResolver.openFileDescriptor(uri, "w")
-                    ?: throw IllegalStateException("Tidak bisa membuka file")
-                recordPfd = pfd
+    private fun makeRecorder(pfd: ParcelFileDescriptor, size: Size, fps: Int, audioSource: Int): MediaRecorder {
+        val rec = MediaRecorder(ctx)
+        try {
+            rec.setAudioSource(audioSource)
+            rec.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setOutputFile(pfd.fileDescriptor)
+            rec.setVideoEncodingBitRate(
+                (size.width.toLong() * size.height * fps * 0.15).toLong().coerceAtMost(100_000_000L).toInt()
+            )
+            rec.setVideoFrameRate(fps)
+            rec.setVideoSize(size.width, size.height)
+            rec.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(192_000)
+            rec.setAudioSamplingRate(48_000)
+            rec.setOrientationHint(sensorOrientation)
+            rec.prepare()
+            return rec
+        } catch (e: Exception) {
+            rec.release()
+            throw e
+        }
+    }
 
-                val vs = pickVideoSize()
-                val fps = settings.fps
-                val rec = MediaRecorder(ctx).apply {
-                    setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
-                    setVideoSource(MediaRecorder.VideoSource.SURFACE)
-                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                    setOutputFile(pfd.fileDescriptor)
-                    setVideoEncodingBitRate(
-                        (vs.width.toLong() * vs.height * fps * 0.15).toLong().coerceAtMost(100_000_000L).toInt()
-                    )
-                    setVideoFrameRate(fps)
-                    setVideoSize(vs.width, vs.height)
-                    setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    setAudioEncodingBitRate(192_000)
-                    setAudioSamplingRate(48_000)
-                    setOrientationHint(sensorOrientation)
-                    prepare()
-                }
-                recorder = rec
-                recorderSurface = rec.surface
+    private fun startRecordingInternal() {
+        val d = device ?: return
+        val ps = previewSurface ?: return
+        if (isRecording || recorder != null) return
+        val opt = videoOptions[settings.videoIndex.coerceIn(videoOptions.indices)]
+        val fps = settings.fps
+        try {
+            val cv = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "VCAM_${timestamp()}.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Vcam")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: throw IllegalStateException("MediaStore menolak")
+            recordUri = uri
+            val pfd = ctx.contentResolver.openFileDescriptor(uri, "w")
+                ?: throw IllegalStateException("Tidak bisa membuka file")
+            recordPfd = pfd
 
-                closeSession()
-                d.createCaptureSession(listOf(ps, rec.surface), object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(s: CameraCaptureSession) {
-                        session = s
-                        isRecording = true
-                        updateRepeating()
-                        try {
-                            rec.start()
-                            onRecordingChanged(true)
-                        } catch (e: Exception) {
-                            onMessage("Rekaman gagal mulai: ${e.message}")
-                            stopRecordingInternal()
-                            startPreview()
-                        }
-                    }
+            // Mikrofon kamera dulu; kalau perangkat menolak, pakai mikrofon biasa.
+            val rec = try {
+                makeRecorder(pfd, opt.size, fps, MediaRecorder.AudioSource.CAMCORDER)
+            } catch (_: Exception) {
+                makeRecorder(pfd, opt.size, fps, MediaRecorder.AudioSource.MIC)
+            }
+            recorder = rec
+            recorderSurface = rec.surface
 
-                    override fun onConfigureFailed(s: CameraCaptureSession) {
-                        onMessage("Konfigurasi rekaman gagal (resolusi/fps tidak didukung?)")
-                        stopRecordingInternal()
+            closeSession()
+            val callback = object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(s: CameraCaptureSession) {
+                    session = s
+                    isRecording = true
+                    updateRepeating()
+                    try {
+                        rec.start()
+                        onRecordingChanged(true)
+                    } catch (e: Exception) {
+                        onMessage("Rekaman gagal mulai: ${e.message}")
+                        abortRecording()
                         startPreview()
                     }
-                }, handler)
-            } catch (e: Exception) {
-                onMessage("Gagal mulai rekam: ${e.message}")
-                stopRecordingInternal()
-                startPreview()
+                }
+
+                override fun onConfigureFailed(s: CameraCaptureSession) {
+                    abortRecording()
+                    fallbackVideoConfig()
+                }
             }
+            createRecordingSession(d, ps, rec.surface, callback)
+        } catch (e: Exception) {
+            onMessage("Gagal mulai rekam: ${e.message}")
+            abortRecording()
+            startPreview()
         }
+    }
+
+    /** Konfigurasi ditolak hardware: turunkan fps dulu, lalu resolusi, lalu coba lagi. */
+    private fun fallbackVideoConfig() {
+        val idx = settings.videoIndex
+        if (settings.fps > 30 && 30 in fpsOptionsFor(idx)) {
+            onMessage("${videoLabel()} ${settings.fps}fps tidak didukung, turun ke 30fps")
+            settings.fps = 30
+        } else if (idx < videoOptions.lastIndex) {
+            settings.videoIndex = idx + 1
+            val opts = fpsOptionsFor(settings.videoIndex)
+            if (settings.fps !in opts) settings.fps = opts.lastOrNull { it <= settings.fps } ?: opts.first()
+            onMessage("Resolusi sebelumnya tidak didukung, turun ke ${videoLabel()}")
+        } else {
+            onMessage("Perangkat tidak mendukung konfigurasi rekaman ini")
+            startPreview()
+            return
+        }
+        onVideoConfigChanged()
+        startRecordingInternal()
+    }
+
+    private fun createRecordingSession(
+        d: CameraDevice,
+        preview: Surface,
+        recSurface: Surface,
+        cb: CameraCaptureSession.StateCallback,
+    ) {
+        val executor = Executor { r -> handler.post(r) }
+        val outputs = listOf(OutputConfiguration(preview), OutputConfiguration(recSurface))
+        val sc = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, executor, cb)
+        try {
+            // Mode stabilisasi sebaiknya sudah ada di session parameters sejak awal.
+            if (eisAvail || previewStabAvail) {
+                val sp = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                sp.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, eisValueFor(settings.stab))
+                sc.sessionParameters = sp.build()
+            }
+        } catch (_: Exception) {
+        }
+        d.createCaptureSession(sc)
     }
 
     fun stopRecording() {
@@ -466,6 +614,18 @@ class CameraController(
             stopRecordingInternal()
             startPreview()
         }
+    }
+
+    /** Batalkan rekaman yang belum jalan: lepas recorder dan hapus file kosong. */
+    private fun abortRecording() {
+        isRecording = false
+        try { recorder?.release() } catch (_: Exception) {}
+        recorder = null
+        recorderSurface = null
+        try { recordPfd?.close() } catch (_: Exception) {}
+        recordPfd = null
+        recordUri?.let { try { ctx.contentResolver.delete(it, null, null) } catch (_: Exception) {} }
+        recordUri = null
     }
 
     private fun stopRecordingInternal() {
@@ -477,11 +637,13 @@ class CameraController(
             session?.stopRepeating()
             session?.abortCaptures()
         } catch (_: Exception) {}
+        var valid = true
         if (rec != null) {
             try {
                 rec.stop()
             } catch (_: RuntimeException) {
-                onMessage("Rekaman terlalu singkat")
+                valid = false
+                onMessage("Rekaman terlalu singkat, tidak disimpan")
             }
             try { rec.reset() } catch (_: Exception) {}
             rec.release()
@@ -491,13 +653,19 @@ class CameraController(
         try { recordPfd?.close() } catch (_: Exception) {}
         recordPfd = null
         recordUri?.let { uri ->
-            val cv = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-            try { ctx.contentResolver.update(uri, cv, null, null) } catch (_: Exception) {}
+            try {
+                if (valid) {
+                    val cv = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                    ctx.contentResolver.update(uri, cv, null, null)
+                } else {
+                    ctx.contentResolver.delete(uri, null, null)
+                }
+            } catch (_: Exception) {}
         }
         recordUri = null
         if (wasRecording) {
             onRecordingChanged(false)
-            onMessage("Video tersimpan di Movies/PocoProCam")
+            if (valid) onMessage("Video tersimpan di Movies/Vcam")
         }
     }
 }
