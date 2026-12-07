@@ -80,6 +80,13 @@ object Prefs {
     var volumeKey: String get() = s("volumeKey", "shutter"); set(v) = put("volumeKey", v)
     var lastMode: String get() = s("lastMode", "PHOTO"); set(v) = put("lastMode", v)
 
+    /** Kurva easing zoom "x1,y1,x2,y2" (cubic-bezier) dan level kecepatan 1..10. */
+    var zoomCurve: String get() = s("zoomCurve", "0.450,0.000,0.550,1.000"); set(v) = put("zoomCurve", v)
+    var zoomSpeed: Int get() = i("zoomSpeed", 5); set(v) = put("zoomSpeed", v)
+
+    /** Kecepatan rata-rata zoom dalam ln-zoom per detik (level 5 = 1.0, sekitar 1,6 dtk untuk 1x ke 5x). */
+    fun zoomAvgSpeed(): Float = 0.2f + 0.2f * (zoomSpeed.coerceIn(1, 10) - 1)
+
     fun reset() {
         sp.edit().clear().apply()
     }

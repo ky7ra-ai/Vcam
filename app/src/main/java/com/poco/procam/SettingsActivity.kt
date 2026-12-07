@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
@@ -24,6 +25,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlin.math.ln
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -35,6 +37,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private var tab = 0
     private var page: String? = null
+    private var direct = false
 
     private val camInfo: CameraInfo? by lazy {
         try {
@@ -94,8 +97,10 @@ class SettingsActivity : AppCompatActivity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        page = intent.getStringExtra("page")
+        direct = page != null
         onBackPressedDispatcher.addCallback(this) {
-            if (page != null) {
+            if (page != null && !direct) {
                 page = null
                 render()
             } else finish()
@@ -116,6 +121,7 @@ class SettingsActivity : AppCompatActivity() {
             "selfie" -> "Setelan Selfie"
             "display" -> "Parameter tampilan (Foto)"
             "shizuku" -> "Shizuku"
+            "zoomcurve" -> "Kurva zoom"
             else -> "Pengaturan"
         }
         if (sub == null) {
@@ -145,6 +151,7 @@ class SettingsActivity : AppCompatActivity() {
             "selfie" -> selfiePage()
             "display" -> displayPage()
             "shizuku" -> shizukuPage()
+            "zoomcurve" -> zoomCurvePage()
         }
         content.addView(View(this), LinearLayout.LayoutParams(1, dp(24)))
     }
@@ -341,6 +348,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         valueRow(c, "Setelan audio", null) { page = "audio"; render() }
+        valueRow(c, "Kurva dan kecepatan zoom", null) { page = "zoomcurve"; render() }
         trackFocusRow(c)
         val hdr = info?.hdrProfiles.orEmpty()
         switchRow(
@@ -372,6 +380,7 @@ class SettingsActivity : AppCompatActivity() {
         switchRow(c, "Layar tetap menyala", "Mencegah layar mati saat kamera dibuka", Prefs.keepScreenOn) { Prefs.keepScreenOn = it }
 
         val d = card()
+        valueRow(d, "Kurva dan kecepatan zoom", null) { page = "zoomcurve"; render() }
         valueRow(d, "Info kamera dan FPS", null) {
             showText("Info kamera", camInfo?.report() ?: "Kamera tidak terbaca")
         }
@@ -430,6 +439,70 @@ class SettingsActivity : AppCompatActivity() {
                 Prefs.grid = grids[it].first
             }
         }
+    }
+
+    private fun zoomCurvePage() {
+        val presets = listOf(
+            "Linear" to "0.000,0.000,1.000,1.000",
+            "Halus (awal dan akhir lembut)" to "0.450,0.000,0.550,1.000",
+            "Sinematik (sangat lembut)" to "0.750,0.000,0.250,1.000",
+            "Mulai cepat, rem lembut" to "0.000,0.000,0.200,1.000",
+            "Mulai lambat, akhir cepat" to "0.800,0.000,1.000,1.000",
+        )
+        val cur = Bezier.parse(Prefs.zoomCurve)
+        val presetIdx = presets.indexOfFirst { Bezier.parse(it.second).sameAs(cur) }
+
+        val c = card()
+        val view = ZoomCurveView(this).apply {
+            curve = cur
+            avgSpeed = Prefs.zoomAvgSpeed()
+        }
+        c.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)).apply {
+            topMargin = dp(12); bottomMargin = dp(12)
+        })
+
+        val p = card()
+        valueRow(p, "Preset kurva", if (presetIdx >= 0) presets[presetIdx].first.substringBefore(" (") else "Kustom") {
+            choose("Preset kurva", presets.map { it.first }, presetIdx) { Prefs.zoomCurve = presets[it].second }
+        }
+        valueRow(p, "Kurva bawaan", null) { Prefs.zoomCurve = Bezier.DEFAULT.toString(); Prefs.zoomSpeed = 5; render() }
+
+        val s = card()
+        val label = TextView(this).apply {
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(col(R.color.set_text))
+            setPadding(0, dp(16), 0, dp(4))
+        }
+        fun refresh() {
+            val sp = Prefs.zoomAvgSpeed()
+            val sec = (ln(5f) / sp).coerceIn(0.35f, 5f)
+            label.text = "Kecepatan: level ${Prefs.zoomSpeed} · 1x → 5x ≈ ${"%.1f".format(sec)} dtk"
+            view.avgSpeed = sp
+        }
+        refresh()
+        s.addView(label)
+        s.addView(SeekBar(this).apply {
+            max = 9
+            progress = Prefs.zoomSpeed.coerceIn(1, 10) - 1
+            setPadding(dp(4), dp(6), dp(4), dp(16))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    Prefs.zoomSpeed = v + 1
+                    refresh()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
+        // Saat titik kontrol digeser, simpan; preset tidak di-render ulang agar tidak mengganggu drag.
+        view.onChange = { Prefs.zoomCurve = it.toString() }
+
+        note("Geser dua titik biru untuk membentuk kurva. Titik putih menunjukkan gerak zoom 1x ke 5x. " +
+            "Kurva dan kecepatan berlaku untuk zoom lewat tombol 0.6x / 1x / 2x dst dan tombol volume. " +
+            "Cubit dua jari mengikuti gerak jari Anda sehingga tidak memakai kurva. Mode Sinematik dua kali lebih lambat.")
     }
 
     private fun shizukuPage() {

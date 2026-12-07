@@ -23,6 +23,9 @@ FOTO, POTRET, MALAM, VIDEO, SINEMATIK, PRO (geser baris mode di bawah).
 ## Pengaturan
 Ikon di kanan atas. Tab Foto, Video, Umum mengikuti aplikasi kamera bawaan: jarak fokus bawaan, format gambar (JPG / JPG+RAW), kualitas, pengukuran, selfie, tipe rana, fokus pelacakan, distorsi lensa, grid, pengkodean video, audio, HDR10+, laju bingkai otomatis. Umum berisi info kamera/FPS dan diagnostik Shizuku.
 
+## Kurva zoom
+Pengaturan > Video (atau Umum, atau tombol di panel Pro) > **Kurva dan kecepatan zoom**. Geser dua titik kontrol untuk membentuk kurva percepatan (cubic-bezier, seperti easing CSS) dan atur level kecepatan 1-10. Ada preset Linear, Halus, Sinematik, dll. Berlaku untuk zoom lewat tombol 0.6x/1x/2x dan tombol volume. Cubit dua jari tetap mengikuti jari. Mode Sinematik otomatis dua kali lebih lambat.
+
 ## Shizuku
 Aplikasi mendeklarasikan izin `moe.shizuku.manager.permission.API_V23` agar muncul di **Shizuku > Aplikasi yang diizinkan**. Jika dialog izin tidak muncul (HyperOS sering memblokir pop-up dari latar belakang), aktifkan Vcam dari daftar itu. Titik di pojok kanan atas: abu = mati, kuning = izin ada tapi layanan belum tersambung, hijau = tersambung.
 

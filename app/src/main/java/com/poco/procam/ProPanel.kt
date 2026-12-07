@@ -192,17 +192,13 @@ class ProPanel(
 
         // --- Zoom
         header("ZOOM")
-        // (nama, waktu penghalusan detik, kecepatan maksimum ln-zoom/detik)
-        val speeds = listOf(
-            Triple("Cepat", 0.12f, 1.2f),
-            Triple("Halus", 0.25f, 0.7f),
-            Triple("Sinematik", 0.50f, 0.35f),
-        )
-        zoom.smoothTime = speeds[1].second
-        zoom.maxSpeed = speeds[1].third
-        cycle("Kecepatan zoom", true, speeds.map { it.first }, 1) {
-            zoom.smoothTime = speeds[it].second
-            zoom.maxSpeed = speeds[it].third
-        }
+        root.addView(Button(ctx).apply {
+            text = "Kurva dan kecepatan zoom"
+            setOnClickListener {
+                ctx.startActivity(
+                    android.content.Intent(ctx, SettingsActivity::class.java).putExtra("page", "zoomcurve")
+                )
+            }
+        })
     }
 }

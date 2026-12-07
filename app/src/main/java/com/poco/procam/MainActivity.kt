@@ -299,6 +299,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyPrefsUi(c: CameraController) {
         b.overlay.grid = Prefs.grid
+        applyZoomSpeed(c)
         if (Prefs.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         b.btnFlip.visibility = if (c.hasFront) View.VISIBLE else View.INVISIBLE
@@ -333,7 +334,7 @@ class MainActivity : AppCompatActivity() {
             .filter { it >= c.zoomRange.lower - 0.01f && it <= c.zoomRange.upper + 0.01f }
         for (p in presets) {
             val chip = newChip(zoomText(p))
-            chip.setOnClickListener { z.setTarget(if (p == 1f) c.defaultZoom() else p) }
+            chip.setOnClickListener { z.animateTo(if (p == 1f) c.defaultZoom() else p) }
             b.zoomChips.addView(chip)
             zoomChipViews += p to chip
         }
@@ -342,13 +343,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyZoomSpeed(c: CameraController) {
         val z = zoomer ?: return
-        if (c.settings.mode == CamMode.CINEMATIC) {
-            z.smoothTime = 0.50f
-            z.maxSpeed = 0.35f
-        } else {
-            z.smoothTime = 0.25f
-            z.maxSpeed = 0.7f
-        }
+        // Kecepatan dan kurva dari Pengaturan > Kurva zoom; mode Sinematik dua kali lebih lambat.
+        val cine = c.settings.mode == CamMode.CINEMATIC
+        val f = if (cine) 0.5f else 1f
+        val base = Prefs.zoomAvgSpeed()
+        z.curve = Bezier.parse(Prefs.zoomCurve)
+        z.avgSpeed = base * f
+        z.maxSpeed = base * 0.75f * f
+        z.smoothTime = if (cine) 0.50f else 0.25f
     }
 
     private fun zoomText(r: Float): String =

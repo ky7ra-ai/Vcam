@@ -184,6 +184,16 @@ class SmoothZoom(
     var smoothTime = 0.25f
     var maxSpeed = 0.7f
 
+    /** Kurva easing dan kecepatan rata-rata (ln-zoom/detik) untuk perpindahan preset ([animateTo]). */
+    var curve: Bezier = Bezier.DEFAULT
+    var avgSpeed = 1.0f
+
+    private var timed = false
+    private var tElapsed = 0f
+    private var tDur = 1f
+    private var logFrom = 0f
+    private var logTo = 0f
+
     private val lnMin = ln(minZoom)
     private val lnMax = ln(maxZoom)
 
@@ -201,7 +211,32 @@ class SmoothZoom(
     private var activeSmooth = smoothTime
     private var activeMax = maxSpeed
 
+    /** Pindah ke [t] mengikuti [curve]; durasi dari jarak zoom dan [avgSpeed]. */
+    fun animateTo(t: Float) {
+        val to = ln(t.coerceIn(minZoom, maxZoom))
+        if (abs(to - logCur) < 0.002f) return
+        cancelTimed()
+        drive = 0f
+        logFrom = logCur
+        logTo = to
+        logTarget = to
+        tDur = (abs(to - logFrom) / avgSpeed.coerceAtLeast(0.05f)).coerceIn(0.35f, 5f)
+        tElapsed = 0f
+        vel = 0f
+        timed = true
+        ensureRunning()
+    }
+
+    /** Hentikan animasi kurva dan teruskan kecepatan terakhirnya ke pegas agar tidak tersentak. */
+    private fun cancelTimed() {
+        if (!timed) return
+        val p = (tElapsed / tDur).coerceIn(0f, 1f)
+        vel = (logTo - logFrom) * curve.slope(p) / tDur
+        timed = false
+    }
+
     fun setTarget(t: Float, smoothOverride: Float? = null, maxSpeedOverride: Float? = null) {
+        cancelTimed()
         logTarget = ln(t.coerceIn(minZoom, maxZoom))
         activeSmooth = smoothOverride ?: smoothTime
         activeMax = maxSpeedOverride ?: maxSpeed
@@ -209,6 +244,7 @@ class SmoothZoom(
     }
 
     fun startDrive(dir: Float) {
+        cancelTimed()
         drive = dir
         activeSmooth = smoothTime
         activeMax = maxSpeed
@@ -223,6 +259,7 @@ class SmoothZoom(
 
     fun stop() {
         running = false
+        timed = false
         drive = 0f
         lastNs = 0L
         Choreographer.getInstance().removeFrameCallback(this)
@@ -241,6 +278,23 @@ class SmoothZoom(
         val dt = if (lastNs == 0L) 1f / 60f
         else ((frameTimeNanos - lastNs) / 1e9f).coerceIn(0.001f, 0.1f)
         lastNs = frameTimeNanos
+
+        if (timed) {
+            tElapsed += dt
+            val p = (tElapsed / tDur).coerceAtMost(1f)
+            logCur = logFrom + (logTo - logFrom) * curve.ease(p)
+            if (p >= 1f) {
+                logCur = logTo
+                logTarget = logTo
+                vel = 0f
+                timed = false
+                running = false
+            }
+            current = exp(logCur).coerceIn(minZoom, maxZoom)
+            onZoom(current)
+            if (running) Choreographer.getInstance().postFrameCallback(this)
+            return
+        }
 
         if (drive != 0f) {
             logTarget = (logTarget + drive * activeMax * dt * 1.5f)
