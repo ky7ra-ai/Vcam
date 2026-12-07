@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="set_bg">#0B0B0D</color>
+    <color name="set_card">#1A1A1E</color>
+    <color name="set_text">#F2F2F4</color>
+    <color name="set_sub">#8E8E96</color>
+    <color name="set_tab_bg">#1A1A1E</color>
+    <color name="set_tab_active">#303036</color>
+    <color name="set_accent">#4C93FF</color>
+    <color name="set_divider">#1FFFFFFF</color>
+</resources>

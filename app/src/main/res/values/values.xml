@@ -3,29 +3,26 @@
     <string name="app_name">Vcam</string>
 
     <style name="Theme.PocoProCam" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#FFC400</item>
+        <item name="colorPrimary">#FFD60A</item>
         <item name="colorOnPrimary">#111111</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <style name="Theme.Vcam.Settings" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/set_accent</item>
+        <item name="android:windowBackground">@color/set_bg</item>
+        <item name="android:statusBarColor">@color/set_bg</item>
+        <item name="android:navigationBarColor">@color/set_bg</item>
+    </style>
+
     <style name="Chip">
         <item name="android:background">@drawable/bg_chip</item>
         <item name="android:textColor">@color/chip_text</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:paddingHorizontal">14dp</item>
-        <item name="android:paddingVertical">7dp</item>
-        <item name="android:gravity">center</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-    </style>
-
-    <style name="CircleBtn">
-        <item name="android:background">@drawable/bg_circle_btn</item>
-        <item name="android:textColor">@color/chip_text_light</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:paddingVertical">6dp</item>
         <item name="android:gravity">center</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>

@@ -64,4 +64,7 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Potret: segmentasi orang di perangkat (model sudah termasuk di APK)
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("com.google.android.gms:play-services-tasks:18.2.0")
 }

@@ -10,53 +10,87 @@
         android:layout_height="match_parent"
         android:layout_gravity="center" />
 
-    <!-- Bar atas: timer rekam, label zoom, status Shizuku -->
+    <com.poco.procam.PreviewOverlay
+        android:id="@+id/overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Bar atas: flash | timer rekam | status Shizuku + pengaturan -->
     <FrameLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="14dp"
         android:paddingTop="8dp">
+
+        <ImageView
+            android:id="@+id/btnFlash"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_gravity="start|center_vertical"
+            android:background="@drawable/bg_icon_btn"
+            android:contentDescription="Flash"
+            android:padding="10dp"
+            android:src="@drawable/ic_flash_off" />
 
         <TextView
             android:id="@+id/recTimer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="start|center_vertical"
+            android:layout_gravity="center"
             android:background="@drawable/bg_pill"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="5dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
             android:textColor="#FF5252"
             android:textSize="13sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/zoomLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_pill"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
-            android:text="1.0x"
-            android:textColor="#FFC400"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/shizukuChip"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end|center_vertical"
-            android:background="@drawable/bg_pill"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="5dp"
-            android:text="Shizuku OFF"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/shizukuDot"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginEnd="12dp"
+                android:contentDescription="Status Shizuku"
+                android:src="@drawable/ic_dot" />
+
+            <ImageView
+                android:id="@+id/btnSettings"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_icon_btn"
+                android:contentDescription="Pengaturan"
+                android:padding="10dp"
+                android:src="@drawable/ic_settings" />
+        </LinearLayout>
     </FrameLayout>
+
+    <!-- Opsi cepat sesuai mode -->
+    <HorizontalScrollView
+        android:id="@+id/quickScroll"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="64dp"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/quickRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp" />
+    </HorizontalScrollView>
 
     <!-- Kontrol bawah -->
     <LinearLayout
@@ -66,7 +100,7 @@
         android:layout_gravity="bottom"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="14dp"
         android:paddingBottom="14dp">
 
         <LinearLayout
@@ -78,46 +112,10 @@
             android:orientation="horizontal"
             android:padding="4dp" />
 
-        <!-- Opsi video: resolusi, fps, stabilizer -->
-        <LinearLayout
-            android:id="@+id/videoOptions"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/btnRes"
-                style="@style/Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="3dp"
-                android:text="4K" />
-
-            <TextView
-                android:id="@+id/btnFps"
-                style="@style/Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="3dp"
-                android:text="30 fps" />
-
-            <TextView
-                android:id="@+id/btnStab"
-                style="@style/Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="3dp"
-                android:text="STAB" />
-        </LinearLayout>
-
-        <!-- Panel Pro -->
         <ScrollView
             android:id="@+id/proScroll"
             android:layout_width="match_parent"
-            android:layout_height="270dp"
+            android:layout_height="260dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_sheet"
             android:visibility="gone">
@@ -130,38 +128,26 @@
                 android:padding="14dp" />
         </ScrollView>
 
-        <!-- Tab mode -->
-        <LinearLayout
+        <HorizontalScrollView
+            android:id="@+id/modeScroll"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:layout_marginTop="10dp"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-            <TextView
-                android:id="@+id/tabPhoto"
-                style="@style/Chip"
+            <LinearLayout
+                android:id="@+id/modeRow"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="4dp"
-                android:text="FOTO"
-                android:textStyle="bold" />
+                android:orientation="horizontal"
+                android:paddingHorizontal="40dp" />
+        </HorizontalScrollView>
 
-            <TextView
-                android:id="@+id/tabVideo"
-                style="@style/Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="4dp"
-                android:text="VIDEO"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Baris kontrol: PRO | shutter | zoom - + -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -170,119 +156,131 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1">
 
-                <TextView
-                    android:id="@+id/btnPro"
-                    style="@style/CircleBtn"
-                    android:layout_width="54dp"
-                    android:layout_height="54dp"
+                <ImageView
+                    android:id="@+id/btnGallery"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_gravity="center"
-                    android:text="PRO" />
+                    android:background="@drawable/bg_thumb"
+                    android:clipToOutline="true"
+                    android:contentDescription="Galeri"
+                    android:scaleType="centerCrop" />
             </FrameLayout>
 
             <View
                 android:id="@+id/btnShutter"
-                android:layout_width="78dp"
-                android:layout_height="78dp"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
                 android:background="@drawable/bg_shutter" />
 
-            <LinearLayout
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="horizontal">
+                android:layout_weight="1">
 
                 <TextView
-                    android:id="@+id/btnZoomOut"
-                    style="@style/CircleBtn"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:layout_marginEnd="8dp"
-                    android:text="−"
-                    android:textSize="22sp" />
-
-                <TextView
-                    android:id="@+id/btnZoomIn"
-                    style="@style/CircleBtn"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:text="+"
-                    android:textSize="22sp" />
-            </LinearLayout>
+                    android:id="@+id/btnFlip"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_icon_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="#FFFFFF"
+                    android:textSize="24sp" />
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 
     <!-- Layar awal: deteksi perangkat dan izin Shizuku -->
-    <LinearLayout
+    <ScrollView
         android:id="@+id/setupOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#F00A0C11"
         android:clickable="true"
-        android:focusable="true"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:padding="24dp">
+        android:fillViewport="true"
+        android:focusable="true">
 
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <ImageView
-            android:layout_width="120dp"
-            android:layout_height="120dp"
-            android:background="@drawable/bg_logo_circle"
-            android:contentDescription="Logo Vcam"
-            android:src="@drawable/ic_launcher_foreground" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Vcam"
-            android:textColor="#FFFFFF"
-            android:textSize="28sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/setupInfo"
+        <LinearLayout
+            android:id="@+id/setupBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/bg_pill"
-            android:fontFamily="monospace"
-            android:padding="14dp"
-            android:textColor="#CCCCCC"
-            android:textSize="13sp" />
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="24dp">
 
-        <TextView
-            android:id="@+id/setupStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="Memeriksa Shizuku..."
-            android:textColor="#FFFFFF"
-            android:textSize="15sp" />
+            <ImageView
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/bg_logo_circle"
+                android:contentDescription="Logo Vcam"
+                android:src="@drawable/ic_launcher_foreground" />
 
-        <Button
-            android:id="@+id/btnPrimary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:visibility="gone" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Vcam"
+                android:textColor="#FFFFFF"
+                android:textSize="26sp"
+                android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnSkip"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Lanjut tanpa Shizuku"
-            android:textColor="#AAAAAA" />
+            <TextView
+                android:id="@+id/setupInfo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/bg_pill"
+                android:fontFamily="monospace"
+                android:padding="14dp"
+                android:textColor="#CCCCCC"
+                android:textSize="12sp" />
 
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-    </LinearLayout>
+            <TextView
+                android:id="@+id/setupStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Memeriksa Shizuku..."
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/setupDiag"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:fontFamily="monospace"
+                android:textColor="#8E8E96"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnPrimary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnSecondary"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Buka Shizuku"
+                android:textColor="#FFD60A"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnSkip"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Lanjut tanpa Shizuku"
+                android:textColor="#AAAAAA" />
+        </LinearLayout>
+    </ScrollView>
 </FrameLayout>

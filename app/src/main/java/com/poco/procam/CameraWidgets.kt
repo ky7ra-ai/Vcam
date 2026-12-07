@@ -1,37 +1,166 @@
 package com.poco.procam
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PointF
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.TextureView
+import android.view.View
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 
+/**
+ * TextureView dengan rasio tampilan [setViewAspect] dan buffer kamera [setBuffer].
+ * Jika rasio buffer berbeda, gambar di-crop dari tengah (cover), jadi pratinjau
+ * selalu sama dengan bingkai hasil akhir.
+ */
 class AutoFitTextureView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : TextureView(context, attrs) {
 
-    private var ratioW = 0
-    private var ratioH = 0
+    private var aw = 0
+    private var ah = 0
+    private var bw = 0
+    private var bh = 0
+    private var mirror = false
+    private var sx = 1f
+    private var sy = 1f
 
-    fun setAspectRatio(w: Int, h: Int) {
-        ratioW = w
-        ratioH = h
+    fun setViewAspect(w: Int, h: Int) {
+        if (aw == w && ah == h) return
+        aw = w
+        ah = h
         requestLayout()
     }
 
+    /** [w] x [h] = ukuran buffer dalam orientasi tampilan (potret). */
+    fun setBuffer(w: Int, h: Int, mirrorX: Boolean) {
+        bw = w
+        bh = h
+        mirror = mirrorX
+        updateTransform()
+    }
+
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        super.onMeasure(widthSpec, heightSpec)
-        val w = MeasureSpec.getSize(widthSpec)
-        val h = MeasureSpec.getSize(heightSpec)
-        if (ratioW == 0 || ratioH == 0) {
-            setMeasuredDimension(w, h)
-        } else if (w * ratioH < h * ratioW) {
-            setMeasuredDimension(w, w * ratioH / ratioW)
-        } else {
-            setMeasuredDimension(h * ratioW / ratioH, h)
+        val maxW = MeasureSpec.getSize(widthSpec)
+        val maxH = MeasureSpec.getSize(heightSpec)
+        if (aw == 0 || ah == 0) {
+            setMeasuredDimension(maxW, maxH)
+            return
+        }
+        var w = maxW
+        var h = w * ah / aw
+        if (h > maxH) {
+            h = maxH
+            w = h * aw / ah
+        }
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateTransform()
+    }
+
+    private fun updateTransform() {
+        val vw = width
+        val vh = height
+        if (vw == 0 || vh == 0 || bw == 0 || bh == 0) return
+        val viewAspect = vw.toFloat() / vh
+        val bufAspect = bw.toFloat() / bh
+        sx = 1f
+        sy = 1f
+        if (bufAspect > viewAspect) sx = bufAspect / viewAspect else sy = viewAspect / bufAspect
+        val m = Matrix()
+        m.setScale(sx * (if (mirror) -1f else 1f), sy, vw / 2f, vh / 2f)
+        setTransform(m)
+    }
+
+    /** Titik sentuh di view -> koordinat buffer ternormalisasi (orientasi tampilan). */
+    fun mapToBuffer(x: Float, y: Float): PointF {
+        val nx = x / width.coerceAtLeast(1)
+        val ny = y / height.coerceAtLeast(1)
+        var bx = 0.5f + (nx - 0.5f) / sx
+        val by = 0.5f + (ny - 0.5f) / sy
+        if (mirror) bx = 1f - bx
+        return PointF(bx.coerceIn(0f, 1f), by.coerceIn(0f, 1f))
+    }
+}
+
+/** Garis grid dan cincin fokus, digambar di atas pratinjau. */
+class PreviewOverlay @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : View(context, attrs) {
+
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66FFFFFF
+        strokeWidth = resources.displayMetrics.density
+        style = Paint.Style.STROKE
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFD60A")
+        strokeWidth = 2f * resources.displayMetrics.density
+        style = Paint.Style.STROKE
+    }
+
+    private var left = 0f
+    private var top = 0f
+    private var right = 0f
+    private var bottom = 0f
+    var grid: String = "3x3"
+        set(v) { field = v; invalidate() }
+
+    private var ringX = 0f
+    private var ringY = 0f
+    private var ringStart = 0L
+    private var ringLocked = false
+
+    fun setPreviewRect(l: Float, t: Float, r: Float, b: Float) {
+        left = l; top = t; right = r; bottom = b
+        invalidate()
+    }
+
+    fun showFocus(x: Float, y: Float, locked: Boolean) {
+        ringX = x
+        ringY = y
+        ringLocked = locked
+        ringStart = System.currentTimeMillis()
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = right - left
+        val h = bottom - top
+        if (w > 0 && h > 0) {
+            val fr = when (grid) {
+                "3x3" -> floatArrayOf(1 / 3f, 2 / 3f)
+                "4x4" -> floatArrayOf(0.25f, 0.5f, 0.75f)
+                "golden" -> floatArrayOf(0.382f, 0.618f)
+                else -> floatArrayOf()
+            }
+            for (f in fr) {
+                c.drawLine(left + w * f, top, left + w * f, bottom, gridPaint)
+                c.drawLine(left, top + h * f, right, top + h * f, gridPaint)
+            }
+        }
+        if (ringStart != 0L) {
+            val t = System.currentTimeMillis() - ringStart
+            val life = if (ringLocked) 2500L else 1200L
+            if (t < life) {
+                val d = resources.displayMetrics.density
+                val k = if (t < 180) 1.4f - 0.4f * (t / 180f) else 1f
+                ringPaint.alpha = if (t > life - 400) (255 * (life - t) / 400f).toInt().coerceIn(0, 255) else 255
+                c.drawCircle(ringX, ringY, 34 * d * k, ringPaint)
+                if (ringLocked) c.drawCircle(ringX, ringY, 4 * d, ringPaint)
+                postInvalidateOnAnimation()
+            } else ringStart = 0L
         }
     }
 }
@@ -41,26 +170,24 @@ class AutoFitTextureView @JvmOverloads constructor(
  *
  * - Semua perhitungan di skala logaritmik (zoom terasa linear di mata).
  * - Critically damped spring (ease-in / ease-out), tanpa lonjakan di awal dan akhir.
- * - Batas kecepatan zoom ([maxSpeed], satuan ln-zoom per detik) supaya lompat 1x ke 5x
- *   tetap berjalan pelan dan konstan, bukan "ngebut lalu rem".
- * - Mode drive: tahan tombol +/- untuk zoom dengan kecepatan konstan.
+ * - Batas kecepatan zoom ([maxSpeed], ln-zoom per detik) supaya lompat 1x ke 5x tetap
+ *   berjalan pelan dan konstan.
+ * - Mode drive: tahan tombol volume untuk zoom dengan kecepatan konstan.
  */
 class SmoothZoom(
     private val minZoom: Float,
     private val maxZoom: Float,
+    startZoom: Float = 1f,
     private val onZoom: (Float) -> Unit,
 ) : Choreographer.FrameCallback {
 
-    /** Waktu penghalusan (detik). Makin besar makin lembut. */
     var smoothTime = 0.25f
-
-    /** Kecepatan zoom maksimum, dalam ln-zoom per detik (0.7 = kira-kira 2x tiap detik). */
     var maxSpeed = 0.7f
 
     private val lnMin = ln(minZoom)
     private val lnMax = ln(maxZoom)
 
-    var current = 1f.coerceIn(minZoom, maxZoom)
+    var current = startZoom.coerceIn(minZoom, maxZoom)
         private set
 
     val target: Float get() = exp(logTarget)
@@ -71,12 +198,9 @@ class SmoothZoom(
     private var lastNs = 0L
     private var running = false
     private var drive = 0f
-
-    // Parameter yang sedang aktif (pinch memakai yang lebih longgar daripada tombol preset)
     private var activeSmooth = smoothTime
     private var activeMax = maxSpeed
 
-    /** Pindah ke zoom [t]. Override dipakai pinch supaya jari tidak terasa "ketinggalan". */
     fun setTarget(t: Float, smoothOverride: Float? = null, maxSpeedOverride: Float? = null) {
         logTarget = ln(t.coerceIn(minZoom, maxZoom))
         activeSmooth = smoothOverride ?: smoothTime
@@ -84,7 +208,6 @@ class SmoothZoom(
         ensureRunning()
     }
 
-    /** dir: +1 zoom in, -1 zoom out. Panggil [stopDrive] saat tombol dilepas. */
     fun startDrive(dir: Float) {
         drive = dir
         activeSmooth = smoothTime
@@ -94,7 +217,6 @@ class SmoothZoom(
 
     fun stopDrive() {
         drive = 0f
-        // Rem halus tanpa memantul: target = posisi + jarak yang dibutuhkan untuk berhenti.
         logTarget = (logCur + vel * activeSmooth / 2f).coerceIn(lnMin, lnMax)
         ensureRunning()
     }
@@ -121,7 +243,6 @@ class SmoothZoom(
         lastNs = frameTimeNanos
 
         if (drive != 0f) {
-            // Target berjalan di depan posisi sekarang dengan kecepatan konstan.
             logTarget = (logTarget + drive * activeMax * dt * 1.5f)
                 .coerceIn(lnMin, lnMax)
                 .coerceIn(logCur - activeMax * 0.6f, logCur + activeMax * 0.6f)
@@ -132,7 +253,6 @@ class SmoothZoom(
         val x = omega * dt
         val e = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x)
 
-        // Batasi jarak yang boleh dikejar sekaligus => batas kecepatan.
         val maxChange = activeMax * st
         val change = (logCur - logTarget).coerceIn(-maxChange, maxChange)
         val adjTarget = logCur - change
@@ -140,7 +260,6 @@ class SmoothZoom(
         vel = (vel - omega * temp) * e
         var out = adjTarget + (change + temp) * e
 
-        // Jangan melewati target (overshoot).
         if ((logTarget - logCur > 0f) == (out > logTarget)) {
             out = logTarget
             vel = 0f
