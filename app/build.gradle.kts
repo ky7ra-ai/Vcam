@@ -16,6 +16,8 @@ android {
         targetSdk = 35
         versionCode = runNumber
         versionName = "1.$runNumber"
+        // HP target (Dimensity 8500) arm64; membuang ABI lain memperkecil APK secara drastis.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Keystore tetap, supaya setiap build bisa meng-update aplikasi yang sudah terpasang

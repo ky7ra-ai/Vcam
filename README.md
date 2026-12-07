@@ -1,32 +1,34 @@
 # Vcam
 
-Aplikasi kamera Android (Kotlin + Camera2) dengan zoom halus untuk video, mode Pro, stabilizer, dan integrasi Shizuku. Dibuat untuk POCO X8 Pro, tapi pilihan videonya otomatis menyesuaikan kemampuan perangkat.
+Aplikasi kamera Android (Kotlin + Camera2) dengan zoom halus, mode Pro, stabilizer, video 60 fps / H.265 / HDR, dan integrasi Shizuku. Dibuat untuk POCO X8 Pro, tapi semua opsi menyesuaikan kemampuan perangkat.
 
 ## Download
-Ambil `Vcam.apk` terbaru di halaman [Releases](../../releases). Setiap push ke `main` membangun APK baru otomatis lewat GitHub Actions.
+Ambil `Vcam.apk` terbaru di halaman [Releases](../../releases). Setiap push ke `main` membangun APK baru lewat GitHub Actions.
 
-- APK ditandatangani dengan keystore tetap (`app/vcam.keystore`), jadi build baru bisa menimpa yang lama tanpa uninstall.
-- Keystore ini ada di repo publik, jadi hanya cocok untuk pemakaian pribadi, bukan untuk Play Store.
+- APK ditandatangani dengan keystore tetap (`app/vcam.keystore`), jadi build baru menimpa yang lama tanpa uninstall.
+- Keystore ada di repo publik: hanya untuk pemakaian pribadi, bukan Play Store.
 
-## Pemakaian
-1. Pasang dan Start Shizuku (Wireless debugging) dari https://shizuku.rikka.app/download/.
-2. Buka Vcam. Aplikasi mendeteksi perangkat, lalu meminta izin Shizuku.
-3. Pilih FOTO atau VIDEO di bawah. Di mode VIDEO muncul pilihan resolusi, fps, dan stabilizer.
+## Mode
+FOTO, POTRET, MALAM, VIDEO, SINEMATIK, PRO (geser baris mode di bawah).
 
-## Fitur
-- **Deteksi perangkat**: membaca merek, model, nama pasar, dan chipset.
-- **Shizuku**: cek aktif, minta izin, lalu memberi izin kamera/mikrofon dan mengecualikan aplikasi dari pembatasan baterai.
-- **Video sesuai perangkat**: resolusi (4K/1080p/720p) dan fps (24/30/60) hanya yang benar-benar didukung hardware. Jika konfigurasi ditolak, aplikasi otomatis turun ke 30 fps lalu ke resolusi lebih rendah.
-- **Stabilizer**: Mati, Standar (EIS), OIS, OIS + EIS, dan Sinematik (preview stabilization). Hanya mode yang didukung HP yang muncul.
-- **Zoom halus**: pegas critically damped di skala logaritmik dengan batas kecepatan. Pinch, tombol preset, dan tombol +/- (tahan untuk zoom konstan). Kecepatan bisa diubah di panel Pro (Cepat, Halus, Sinematik).
-- **Mode Pro**: ISO, shutter, brightness (EV), fokus manual, kontras, white balance. Kontrol yang tidak didukung otomatis nonaktif.
-- Hasil tersimpan di `DCIM/Vcam` (foto) dan `Movies/Vcam` (video).
+| Mode | Cara kerja |
+|---|---|
+| Foto | JPEG, opsi rasio (4:3, 16:9, 1:1), resolusi, HDR, flash |
+| Potret | Scene potret bila ada + blur latar software (ML Kit, hanya untuk orang) |
+| Malam | Scene malam bawaan HAL bila ada, noise reduction kualitas tinggi, eksposur lebih panjang |
+| Video | Resolusi, fps 24/30/60, HDR, stabilizer, H.264/H.265 |
+| Sinematik | Video 24 fps, zoom lambat, stabilizer terbaik. Blur latar real-time pada video tidak ada |
+| Pro | ISO, shutter, EV, fokus manual, kontras, white balance |
+
+## Pengaturan
+Ikon di kanan atas. Tab Foto, Video, Umum mengikuti aplikasi kamera bawaan: jarak fokus bawaan, format gambar (JPG / JPG+RAW), kualitas, pengukuran, selfie, tipe rana, fokus pelacakan, distorsi lensa, grid, pengkodean video, audio, HDR10+, laju bingkai otomatis. Umum berisi info kamera/FPS dan diagnostik Shizuku.
+
+## Shizuku
+Aplikasi mendeklarasikan izin `moe.shizuku.manager.permission.API_V23` agar muncul di **Shizuku > Aplikasi yang diizinkan**. Jika dialog izin tidak muncul (HyperOS sering memblokir pop-up dari latar belakang), aktifkan Vcam dari daftar itu. Titik di pojok kanan atas: abu = mati, kuning = izin ada tapi layanan belum tersambung, hijau = tersambung.
 
 ## Batasan
-- Shizuku tidak membuka fitur kamera tersembunyi. Kemampuan kamera tetap ditentukan Camera2 dan HAL milik pabrikan.
-- Saturasi dan sharpness tidak punya kontrol langsung di Camera2.
-- Perpindahan lensa saat zoom diatur oleh HAL dan bisa terasa sedikit "klik" di titik pindah.
-- Jika nama pasar HP tidak terbaca, tambahkan kode model ke `extraModelCodes` di `DeviceDetector.kt`.
-
-## Build sendiri
-Buka folder ini di Android Studio, tunggu Gradle sync, lalu Run. Atau jalankan workflow "Build Vcam APK" dari tab Actions.
+- Shizuku tidak membuka fitur kamera tersembunyi; kemampuan kamera tetap ditentukan Camera2 dan HAL pabrikan.
+- 60 fps selalu ditawarkan; jika HAL menolak, aplikasi turun otomatis dan menampilkan fps nyata saat merekam. 4K60 bisa saja hanya tersedia di aplikasi kamera bawaan.
+- HDR video butuh dukungan 10-bit di kamera dan encoder; jika ditolak, aplikasi mencoba profil lain lalu SDR.
+- HDR foto: memakai scene HDR bawaan bila ada, kalau tidak 3 foto digabung software (jaga ponsel diam).
+- Pelacakan fokus berupa tap-to-focus dengan area dipertahankan, bukan pelacakan objek penuh.
